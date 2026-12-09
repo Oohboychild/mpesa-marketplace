@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "../../supabase";
 import { useRouter } from "next/navigation";
 import toast, { Toaster } from "react-hot-toast";
@@ -9,6 +9,7 @@ import Link from "next/link";
 export default function SellPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -17,6 +18,47 @@ export default function SellPage() {
     description: "",
     price: "",
   });
+
+  useEffect(() => {
+    async function checkAuth() {
+      // 1. Verify the user is logged in securely
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      
+      if (authError || !user) {
+        toast.error("Please log in to sell items.");
+        router.push("/login");
+        return;
+      }
+
+      // 2. Check if their profile is registered
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("is_registered")
+        .eq("id", user.id)
+        .single();
+
+      if (profileError) {
+        console.error("Profile fetch error:", profileError);
+      }
+
+      // 3. If not registered, send them home
+      if (!profile?.is_registered) {
+        toast.error("Please pay the KES 50 registration fee to sell.");
+        router.push("/");
+        return;
+      }
+      
+      // 4. If everything is okay, stop the loading spinner
+      setCheckingAuth(false);
+    }
+    
+    // Add a slight delay so Supabase has time to restore the session
+    const timer = setTimeout(() => {
+      checkAuth();
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [router]);
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -33,7 +75,6 @@ export default function SellPage() {
     try {
       let imageUrl = "";
 
-      // 1. Upload image to Supabase Storage if one was selected
       if (imageFile) {
         const fileExt = imageFile.name.split(".").pop();
         const fileName = `${Math.random()}.${fileExt}`;
@@ -45,7 +86,6 @@ export default function SellPage() {
 
         if (uploadError) throw uploadError;
 
-        // Get public URL
         const { data } = supabase.storage
           .from("product-images")
           .getPublicUrl(filePath);
@@ -53,7 +93,6 @@ export default function SellPage() {
         imageUrl = data.publicUrl;
       }
 
-      // 2. Insert data into Database
       const { error: dbError } = await supabase.from("products").insert({
         title: formData.title,
         description: formData.description,
@@ -64,13 +103,21 @@ export default function SellPage() {
       if (dbError) throw dbError;
 
       toast.success("Product listed successfully!");
-      router.push("/"); // Go back to homepage
+      router.push("/"); 
     } catch (error: any) {
       toast.error(error.message || "Failed to upload product");
     } finally {
       setLoading(false);
     }
   };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <Loader2 className="animate-spin text-blue-600" size={40} />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 py-10 px-4">
@@ -85,7 +132,6 @@ export default function SellPage() {
         <p className="text-gray-500 mb-8">List your item on SokoHub and reach thousands of buyers.</p>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Image Upload Area */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">Product Image</label>
             <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-xl hover:border-blue-500 transition cursor-pointer relative overflow-hidden">

@@ -18,11 +18,20 @@ export async function POST(req: Request) {
     if (ResultCode === 0) {
       const metadata = CallbackMetadata.Item;
       const receipt = metadata.find((item: any) => item.Name === "MpesaReceiptNumber")?.Value;
-      const phone = metadata.find((item: any) => item.Name === "PhoneNumber")?.Value;
-
-      console.log(`✅ Payment Success! Receipt: ${receipt}, Phone: ${phone}`);
       
-      // We will add the database update here next!
+      console.log(`✅ Payment Success! Receipt: ${receipt}`);
+
+      // Find the user with this CheckoutRequestID and mark them as registered
+      const { error } = await supabaseAdmin
+        .from("profiles")
+        .update({ is_registered: true })
+        .eq("mpesa_checkout_request_id", CheckoutRequestID);
+
+      if (error) {
+        console.error("Database Update Error:", error);
+      } else {
+        console.log(`👤 User marked as REGISTERED!`);
+      }
       
     } else {
       console.log(`❌ Payment Failed. ResultCode: ${ResultCode}`);

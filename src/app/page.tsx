@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { ShoppingBag, Upload, User, Search, Loader2, X, Phone } from "lucide-react";
+import { ShoppingBag, Upload, User, Search, Loader2, X, Phone, LogOut } from "lucide-react";
 import { Toaster, toast } from "react-hot-toast";
 import { supabase } from "../supabase"; 
 import Link from "next/link";
@@ -9,6 +9,9 @@ export default function Home() {
   const [products, setProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   
+  // Auth State
+  const [user, setUser] = useState<any>(null);
+
   // Modal State
   const [showModal, setShowModal] = useState(false);
   const [phone, setPhone] = useState("");
@@ -16,6 +19,7 @@ export default function Home() {
   const [paymentSent, setPaymentSent] = useState(false);
 
   useEffect(() => {
+    // Fetch Products
     async function fetchProducts() {
       const { data, error } = await supabase
         .from('products')
@@ -29,13 +33,34 @@ export default function Home() {
       setLoading(false);
     }
     fetchProducts();
+
+    // Check Auth Session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user || null);
+    });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user || null);
+    });
+
+    return () => authListener.subscription.unsubscribe();
   }, []);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    toast.success("Logged out");
+  };
 
   const handleMpesaPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsPaying(true);
 
-    // Basic phone formatting: ensure it starts with 254
+    if (!user) {
+      toast.error("You must be logged in to register.");
+      setIsPaying(false);
+      return;
+    }
+
     let formattedPhone = phone;
     if (phone.startsWith("0")) formattedPhone = "254" + phone.slice(1);
     if (phone.startsWith("+")) formattedPhone = phone.slice(1);
@@ -44,11 +69,14 @@ export default function Home() {
       const res = await fetch("/api/mpesa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: formattedPhone, amount: 50 }),
+        body: JSON.stringify({ 
+          phone: formattedPhone, 
+          amount: 50,
+          userId: user.id // <-- Send the user ID to the backend!
+        }),
       });
 
       const data = await res.json();
-
       if (!res.ok) throw new Error(data.error || "Payment failed");
 
       setPaymentSent(true);
@@ -123,9 +151,9 @@ export default function Home() {
       {/* Navbar */}
       <nav className="bg-white border-b sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <h1 className="text-2xl font-extrabold text-blue-600 flex items-center gap-2 cursor-pointer">
+          <Link href="/" className="text-2xl font-extrabold text-blue-600 flex items-center gap-2 cursor-pointer">
             <ShoppingBag /> SokoHub
-          </h1>
+          </Link>
           
           <div className="hidden md:flex flex-1 mx-8 max-w-xl relative">
             <Search className="absolute left-3 top-2.5 text-gray-400" size={20} />
@@ -137,9 +165,22 @@ export default function Home() {
           </div>
 
           <div className="flex gap-4 items-center">
-            <button className="flex items-center gap-2 text-gray-600 hover:text-blue-600 font-medium transition">
-              <User size={18} /> Login
-            </button>
+            {user ? (
+              <button 
+                onClick={handleLogout}
+                className="flex items-center gap-2 text-gray-600 hover:text-red-600 font-medium transition"
+              >
+                <LogOut size={18} /> Logout
+              </button>
+            ) : (
+              <Link 
+                href="/login" 
+                className="flex items-center gap-2 text-gray-600 hover:text-blue-600 font-medium transition"
+              >
+                <User size={18} /> Login
+              </Link>
+            )}
+            
             <Link 
               href="/sell" 
               className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-full font-medium flex items-center gap-2 transition shadow-md hover:shadow-lg"
